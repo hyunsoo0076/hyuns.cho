@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CanvasNote — 무한 아카이빙 캔버스</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ─── RESET & BASE ─── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --white: #ffffff;
+  --gray-50: #fafafa;
+  --gray-100: #f4f4f5;
+  --gray-150: #ebebec;
+  --gray-200: #e4e4e7;
+  --gray-300: #d1d1d6;
+  --gray-400: #a1a1aa;
+  --gray-500: #71717a;
+  --gray-600: #52525b;
+  --gray-700: #3f3f46;
+  --gray-800: #27272a;
+  --gray-900: #18181b;
+  --blue-50: #eff6ff;
+  --blue-100: #dbeafe;
+  --blue-500: #3b82f6;
+  --blue-600: #2563eb;
+  --canvas-bg: #f0f0f0;
+  --dot-color: rgba(0,0,0,0.12);
+  --surface: var(--white);
+  --border: var(--gray-200);
+  --border-subtle: var(--gray-150);
+  --text-primary: var(--gray-900);
+  --text-secondary: var(--gray-500);
+  --text-tertiary: var(--gray-400);
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.05), 0 0 0 1px rgba(0,0,0,0.06);
+  --shadow: 0 2px 8px rgba(0,0,0,0.08), 0 0 0 1px rgba(0,0,0,0.06);
+  --shadow-lg: 0 8px 24px rgba(0,0,0,0.10), 0 0 0 1px rgba(0,0,0,0.06);
+  --toolbar-h: 44px;
+  --font: 'Geist', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', monospace;
+}
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  font-family: var(--font);
+  background: var(--canvas-bg);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ─── TOOLBAR ─── */
+#toolbar {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+  height: var(--toolbar-h);
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  display: flex; align-items: center; gap: 2px;
+  padding: 4px;
+  z-index: 1000;
+  user-select: none;
+}
+
+.tb-group {
+  display: flex; align-items: center; gap: 1px;
+  padding: 0 2px;
+}
+.tb-group + .tb-group {
+  border-left: 1px solid var(--border-subtle);
+  margin-left: 2px; padding-left: 6px;
+}
+
+.tb-btn {
+  height: 32px; min-width: 32px; padding: 0 8px;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--text-secondary); font-size: 13px; font-family: var(--font);
+  cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px;
+  transition: background 0.1s, color 0.1s;
+  white-space: nowrap;
+}
+.tb-btn:hover { background: var(--gray-100); color: var(--text-primary); }
+.tb-btn.active { background: var(--gray-100); color: var(--text-primary); }
+.tb-btn.primary {
+  background: var(--gray-900); color: var(--white);
+  font-weight: 500;
+}
+.tb-btn.primary:hover { background: var(--gray-700); }
+.tb-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+#app-name {
+  font-size: 13px; font-weight: 600; color: var(--text-primary);
+  padding: 0 6px; letter-spacing: -0.2px;
+}
+
+.zoom-val {
+  font-size: 12px; font-family: var(--font-mono);
+  color: var(--text-secondary); min-width: 36px; text-align: center;
+}
+
+/* ─── CANVAS ─── */
+#canvas-wrap {
+  position: fixed; inset: 0;
+  overflow: hidden;
+  cursor: default;
+}
+#canvas-wrap.pan-mode { cursor: grab; }
+#canvas-wrap.pan-mode:active { cursor: grabbing; }
+
+#canvas {
+  position: absolute;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* Dot grid */
+#canvas-wrap::before {
+  content: '';
+  position: absolute; inset: 0;
+  background-image: radial-gradient(circle, var(--dot-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+  pointer-events: none;
+}
+
+/* ─── NODES ─── */
+.node {
+  position: absolute;
+  min-width: 160px; min-height: 60px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  background: var(--white);
+  border: 1px solid var(--border);
+  transition: box-shadow 0.15s, border-color 0.15s;
+  user-select: none;
+}
+.node:hover { box-shadow: var(--shadow); border-color: var(--gray-300); }
+.node.selected {
+  border-color: var(--blue-500);
+  box-shadow: 0 0 0 3px rgba(59,130,246,0.12), var(--shadow);
+}
+.node.dragging { box-shadow: var(--shadow-lg); opacity: 0.95; }
+
+/* Note node */
+.node-note {
+  display: flex; flex-direction: column;
+  width: 240px;
+}
+.note-drag-handle {
+  height: 28px; padding: 0 10px;
+  display: flex; align-items: center; gap: 6px;
+  cursor: move; border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+.note-color-bar {
+  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+}
+.note-title {
+  flex: 1; font-size: 11px; font-weight: 500;
+  color: var(--text-secondary); background: transparent;
+  border: none; outline: none; font-family: var(--font);
+  cursor: text;
+}
+.note-title::placeholder { color: var(--text-tertiary); }
+.note-body {
+  flex: 1; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.note-text {
+  flex: 1; min-height: 60px; resize: none;
+  background: transparent; border: none; outline: none;
+  font-family: var(--font); color: var(--text-primary);
+  line-height: 1.6; font-size: 13px;
+  cursor: text;
+}
+.note-text::placeholder { color: var(--text-tertiary); }
+.note-footer {
+  padding: 6px 10px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex; align-items: center; gap: 4px;
+}
+.note-tag-input {
+  flex: 1; background: transparent; border: none; outline: none;
+  font-size: 11px; color: var(--text-tertiary);
+  font-family: var(--font-mono);
+}
+.note-tag-input::placeholder { color: var(--gray-300); }
+
+/* Font size controls */
+.font-size-ctrl {
+  display: flex; align-items: center; gap: 2px; margin-left: auto;
+}
+.fs-btn {
+  width: 18px; height: 18px; border-radius: 4px;
+  background: transparent; border: none; cursor: pointer;
+  color: var(--text-tertiary); font-size: 11px;
+  display: flex; align-items: center; justify-content: center;
+  transition: background 0.1s, color 0.1s;
+}
+.fs-btn:hover { background: var(--gray-100); color: var(--text-primary); }
+
+/* Image node */
+.node-image {
+  overflow: hidden;
+  width: 240px;
+  display: flex; flex-direction: column;
+}
+.image-drag-handle {
+  height: 28px; padding: 0 10px;
+  display: flex; align-items: center;
+  cursor: move; border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0; font-size: 11px; color: var(--text-tertiary);
+  font-family: var(--font);
+}
+.node-image img {
+  width: 100%; display: block;
+  object-fit: cover; cursor: move;
+  min-height: 100px; max-height: 360px;
+  flex: 1;
+}
+.image-caption {
+  padding: 6px 10px; border-top: 1px solid var(--border-subtle);
+}
+.image-caption input {
+  width: 100%; background: transparent; border: none; outline: none;
+  font-size: 11px; color: var(--text-secondary); font-family: var(--font);
+}
+.image-caption input::placeholder { color: var(--gray-300); }
+
+/* Link node */
+.node-link {
+  width: 240px; display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.link-header {
+  height: 28px; padding: 0 10px;
+  display: flex; align-items: center; gap: 6px;
+  cursor: move; border-bottom: 1px solid var(--border-subtle);
+  font-size: 11px; color: var(--text-tertiary); flex-shrink: 0;
+}
+.link-body { padding: 10px 12px; }
+.link-title { font-size: 13px; font-weight: 500; margin-bottom: 3px; color: var(--text-primary); }
+.link-url {
+  font-size: 11px; color: var(--blue-600); text-decoration: none;
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.link-url:hover { text-decoration: underline; }
+.link-favicon { width: 14px; height: 14px; border-radius: 3px; }
+
+/* Section / label node */
+.node-section {
+  background: transparent !important;
+  border: 1.5px dashed var(--gray-300) !important;
+  box-shadow: none !important;
+  min-width: 200px; min-height: 80px;
+  display: flex; flex-direction: column;
+  border-radius: var(--radius-lg);
+}
+.node-section:hover { border-color: var(--gray-400) !important; box-shadow: none !important; }
+.node-section.selected { border-color: var(--blue-500) !important; }
+.section-label-wrap {
+  padding: 8px 12px; cursor: move;
+}
+.section-label {
+  font-size: 12px; font-weight: 600; color: var(--text-secondary);
+  background: transparent; border: none; outline: none;
+  font-family: var(--font); text-transform: uppercase; letter-spacing: 0.5px;
+  width: 100%;
+}
+
+/* Resize handle */
+.resize-handle {
+  position: absolute; bottom: 0; right: 0;
+  width: 16px; height: 16px;
+  cursor: se-resize; opacity: 0;
+  transition: opacity 0.15s;
+  display: flex; align-items: flex-end; justify-content: flex-end;
+  padding: 3px;
+}
+.node:hover .resize-handle,
+.node.selected .resize-handle { opacity: 1; }
+.resize-handle svg { width: 10px; height: 10px; color: var(--gray-400); }
+
+/* Delete button */
+.node-del {
+  position: absolute; top: -8px; right: -8px;
+  width: 20px; height: 20px; border-radius: 50%;
+  background: var(--white); border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer; display: none; align-items: center; justify-content: center;
+  font-size: 12px; color: var(--text-secondary); z-index: 10;
+  transition: background 0.1s, color 0.1s;
+}
+.node-del:hover { background: #fef2f2; color: #ef4444; border-color: #fca5a5; }
+.node:hover .node-del,
+.node.selected .node-del { display: flex; }
+
+/* ─── DRAG-OVER DROP ZONE ─── */
+#canvas-wrap.drag-over::after {
+  content: 'Drop to add image';
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px; font-weight: 500; color: var(--blue-600);
+  background: rgba(239,246,255,0.7);
+  border: 2px dashed var(--blue-500);
+  pointer-events: none;
+}
+
+/* ─── CONTEXT MENU ─── */
+#ctx-menu {
+  position: fixed; z-index: 3000;
+  background: var(--white); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 4px;
+  box-shadow: var(--shadow-lg); min-width: 160px;
+  display: none; animation: menu-in 0.1s ease;
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: scale(0.97) translateY(-4px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+.ctx-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; border-radius: var(--radius-sm);
+  font-size: 13px; color: var(--text-secondary); cursor: pointer;
+  transition: background 0.08s, color 0.08s;
+}
+.ctx-item:hover { background: var(--gray-100); color: var(--text-primary); }
+.ctx-item.danger { color: #ef4444; }
+.ctx-item.danger:hover { background: #fef2f2; }
+.ctx-item svg { width: 14px; height: 14px; flex-shrink: 0; }
+.ctx-sep { height: 1px; background: var(--border-subtle); margin: 3px 0; }
+.ctx-label {
+  font-size: 10px; font-weight: 600; color: var(--text-tertiary);
+  padding: 4px 10px 2px; text-transform: uppercase; letter-spacing: 0.5px;
+}
+
+/* ─── MODAL ─── */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.3);
+  display: none; align-items: center; justify-content: center;
+  z-index: 4000; animation: fade-in 0.15s ease;
+}
+.modal-backdrop.open { display: flex; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.modal {
+  background: var(--white); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 20px;
+  width: min(400px, 90vw); box-shadow: var(--shadow-lg);
+  animation: modal-in 0.15s ease;
+}
+@keyframes modal-in {
+  from { opacity: 0; transform: scale(0.97) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.modal h3 { font-size: 14px; font-weight: 600; margin-bottom: 14px; }
+.modal-field { margin-bottom: 10px; }
+.modal-field label {
+  display: block; font-size: 11px; font-weight: 500;
+  color: var(--text-secondary); margin-bottom: 4px;
+  text-transform: uppercase; letter-spacing: 0.4px;
+}
+.modal-field input, .modal-field textarea, .modal-field select {
+  width: 100%; padding: 7px 10px;
+  background: var(--gray-50); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); font-size: 13px;
+  font-family: var(--font); color: var(--text-primary);
+  outline: none; transition: border-color 0.1s, box-shadow 0.1s;
+}
+.modal-field input:focus, .modal-field textarea:focus {
+  border-color: var(--blue-500);
+  box-shadow: 0 0 0 3px rgba(59,130,246,0.1);
+  background: var(--white);
+}
+.modal-field textarea { resize: vertical; min-height: 72px; line-height: 1.5; }
+.modal-field select { cursor: pointer; }
+.modal-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 16px; }
+.btn-ghost {
+  padding: 7px 14px; border-radius: var(--radius-sm);
+  background: transparent; border: 1px solid var(--border);
+  color: var(--text-secondary); font-size: 13px;
+  cursor: pointer; font-family: var(--font); transition: background 0.1s;
+}
+.btn-ghost:hover { background: var(--gray-100); }
+.btn-solid {
+  padding: 7px 16px; border-radius: var(--radius-sm);
+  background: var(--gray-900); border: none;
+  color: var(--white); font-size: 13px; font-weight: 500;
+  cursor: pointer; font-family: var(--font); transition: background 0.1s;
+}
+.btn-solid:hover { background: var(--gray-700); }
+
+/* Color palette */
+.color-palette { display: flex; gap: 6px; flex-wrap: wrap; }
+.cp-dot {
+  width: 22px; height: 22px; border-radius: 50%; cursor: pointer;
+  border: 2px solid transparent; transition: transform 0.1s, border-color 0.1s;
+}
+.cp-dot:hover { transform: scale(1.15); }
+.cp-dot.sel { border-color: var(--gray-900); transform: scale(1.1); }
+
+/* ─── USERS BADGE ─── */
+#users-bar {
+  position: fixed; top: 12px; right: 12px;
+  display: flex; align-items: center; gap: 6px;
+  z-index: 1000;
+}
+.user-avatar {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 2px solid var(--white);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 600; color: var(--white);
+  box-shadow: var(--shadow-sm);
+  margin-left: -6px; position: relative;
+}
+.user-avatar:first-child { margin-left: 0; }
+
+/* ─── LINK MODAL ─── */
+#link-modal-bg {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.3);
+  display: none; align-items: center; justify-content: center; z-index: 4000;
+}
+
+/* ─── STATUS BAR ─── */
+#status-bar {
+  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+  background: var(--white); border: 1px solid var(--border);
+  border-radius: 20px; padding: 5px 12px;
+  font-size: 11px; font-family: var(--font-mono); color: var(--text-tertiary);
+  box-shadow: var(--shadow-sm); z-index: 800;
+  display: flex; gap: 12px; align-items: center;
+  pointer-events: none;
+}
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: #22c55e; flex-shrink: 0; }
+
+/* ─── TOAST ─── */
+#toast {
+  position: fixed; bottom: 48px; left: 50%;
+  transform: translateX(-50%) translateY(8px);
+  background: var(--gray-900); color: var(--white);
+  border-radius: var(--radius); padding: 8px 16px;
+  font-size: 13px; z-index: 5000;
+  opacity: 0; transition: opacity 0.2s, transform 0.2s;
+  pointer-events: none; white-space: nowrap;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ─── MINIMAP ─── */
+#minimap {
+  position: fixed; bottom: 12px; right: 12px;
+  width: 140px; height: 88px;
+  background: rgba(255,255,255,0.9);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow-sm); overflow: hidden; z-index: 800;
+}
+#minimap canvas { width: 100%; height: 100%; display: block; }
+
+/* ─── SHORTCUTS HINT ─── */
+#hint {
+  position: fixed; bottom: 12px; left: 12px;
+  font-size: 11px; color: var(--text-tertiary); line-height: 1.9;
+  pointer-events: none; z-index: 800;
+}
+#hint kbd {
+  background: var(--white); border: 1px solid var(--border);
+  border-radius: 4px; padding: 1px 5px; font-size: 10px;
+  font-family: var(--font-mono); color: var(--text-secondary);
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--gray-300); border-radius: 2px; }
+
+/* ─── SEARCH HIGHLIGHT ─── */
+.node.search-hit { border-color: #f59e0b !important; box-shadow: 0 0 0 3px rgba(245,158,11,0.15) !important; }
+
+/* ─── SHARE BANNER ─── */
+#share-banner {
+  position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+  background: var(--white); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 10px 16px;
+  display: none; align-items: center; gap: 10px;
+  font-size: 13px; box-shadow: var(--shadow-lg); z-index: 2000;
+}
+#share-banner.open { display: flex; }
+#share-url {
+  font-family: var(--font-mono); font-size: 11px;
+  background: var(--gray-50); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 5px 10px;
+  color: var(--text-secondary); min-width: 240px; cursor: text;
+  outline: none;
+}
+</style>
+</head>
+<body>
+
+<!-- ── TOOLBAR ── -->
+<div id="toolbar">
+  <div class="tb-group">
+    <span id="app-name">CanvasNote</span>
+  </div>
+  <div class="tb-group">
+    <button class="tb-btn primary" onclick="openNoteModal()" title="새 노트 (N)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><line x1="5" y1="6" x2="11" y2="6"/><line x1="5" y1="9" x2="8.5" y2="9"/></svg>
+      노트
+    </button>
+    <button class="tb-btn" onclick="openLinkModal()" title="링크 추가">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6.5 9.5a3.5 3.5 0 0 0 5 0l1.5-1.5a3.5 3.5 0 0 0-5-5L7 4"/><path d="M9.5 6.5a3.5 3.5 0 0 0-5 0L3 8a3.5 3.5 0 0 0 5 5L9 12"/></svg>
+    </button>
+    <button class="tb-btn" onclick="openSectionModal()" title="섹션 추가">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="1.5" y="1.5" width="13" height="13" rx="2.5" stroke-dasharray="3 2"/></svg>
+    </button>
+    <label class="tb-btn" title="이미지 추가 (드래그앤드롭도 됩니다)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="1.5" y="3" width="13" height="10" rx="2"/><path d="M1.5 11l4-4 2.5 2.5 2-2 5 4.5"/><circle cx="11" cy="6" r="1"/></svg>
+      <input type="file" accept="image/*" onchange="addImageFromFile(event)" style="display:none">
+    </label>
+  </div>
+  <div class="tb-group">
+    <div id="search-wrap" style="position:relative">
+      <svg style="position:absolute;left:8px;top:50%;transform:translateY(-50%);width:13px;height:13px;color:var(--text-tertiary);pointer-events:none" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="7" r="4.5"/><line x1="10.5" y1="10.5" x2="14" y2="14"/></svg>
+      <input id="search-input" type="text"
+        style="height:32px;padding:0 10px 0 28px;background:var(--gray-50);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;font-family:var(--font);color:var(--text-primary);outline:none;width:160px;transition:border-color 0.1s,width 0.2s"
+        placeholder="검색..." oninput="searchNodes(this.value)"
+        onfocus="this.style.width='200px';this.style.borderColor='var(--blue-500)'"
+        onblur="this.style.width='160px';this.style.borderColor='var(--border)'">
+    </div>
+  </div>
+  <div class="tb-group">
+    <button class="tb-btn" onclick="zoomOut()" title="축소">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="8" x2="12" y2="8"/></svg>
+    </button>
+    <span class="zoom-val" id="zoom-label">100%</span>
+    <button class="tb-btn" onclick="zoomIn()" title="확대">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="4" x2="8" y2="12"/><line x1="4" y1="8" x2="12" y2="8"/></svg>
+    </button>
+    <button class="tb-btn" onclick="fitView()" title="전체 보기">맞춤</button>
+  </div>
+  <div class="tb-group">
+    <button class="tb-btn" onclick="toggleShare()" title="공유">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="4" r="1.8"/><circle cx="4" cy="8" r="1.8"/><circle cx="12" cy="12" r="1.8"/><line x1="5.8" y1="9" x2="10.2" y2="11"/><line x1="5.8" y1="7" x2="10.2" y2="5"/></svg>
+      공유
+    </button>
+    <button class="tb-btn" onclick="exportJSON()" title="내보내기">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5v2.5h10v-2.5"/><line x1="8" y1="2" x2="8" y2="9"/><polyline points="5.5,6.5 8,9 10.5,6.5"/></svg>
+    </button>
+    <label class="tb-btn" title="가져오기">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 5.5v-2.5h10v2.5"/><line x1="8" y1="14" x2="8" y2="7"/><polyline points="5.5,9.5 8,7 10.5,9.5"/></svg>
+      <input type="file" accept=".json" onchange="importJSON(event)" style="display:none">
+    </label>
+  </div>
+</div>
+
+<!-- ── USERS ── -->
+<div id="users-bar"></div>
+
+<!-- ── SHARE BANNER ── -->
+<div id="share-banner">
+  <svg style="width:14px;height:14px;color:var(--text-secondary);flex-shrink:0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="4" r="1.8"/><circle cx="4" cy="8" r="1.8"/><circle cx="12" cy="12" r="1.8"/><line x1="5.8" y1="9" x2="10.2" y2="11"/><line x1="5.8" y1="7" x2="10.2" y2="5"/></svg>
+  <input id="share-url" readonly onclick="this.select()">
+  <button class="btn-solid" onclick="copyShareUrl()" style="padding:5px 12px;font-size:12px">복사</button>
+  <button class="btn-ghost" onclick="toggleShare()" style="padding:5px 12px;font-size:12px">닫기</button>
+</div>
+
+<!-- ── CANVAS ── -->
+<div id="canvas-wrap">
+  <div id="canvas"></div>
+</div>
+
+<!-- ── CONTEXT MENU ── -->
+<div id="ctx-menu"></div>
+
+<!-- ── NOTE MODAL ── -->
+<div class="modal-backdrop" id="note-modal-bg">
+  <div class="modal">
+    <h3 id="note-modal-title">새 노트</h3>
+    <div class="modal-field">
+      <label>제목</label>
+      <input id="nm-title" placeholder="제목 없음">
+    </div>
+    <div class="modal-field">
+      <label>내용</label>
+      <textarea id="nm-body" placeholder="내용을 입력하세요..."></textarea>
+    </div>
+    <div class="modal-field">
+      <label>카테고리 태그</label>
+      <input id="nm-tag" placeholder="디자인, 부품, 가공...">
+    </div>
+    <div class="modal-field">
+      <label>색상</label>
+      <div class="color-palette" id="note-color-palette"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeNoteModal()">취소</button>
+      <button class="btn-solid" onclick="confirmNote()">추가</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── LINK MODAL ── -->
+<div class="modal-backdrop" id="link-modal-bg">
+  <div class="modal">
+    <h3>링크 추가</h3>
+    <div class="modal-field"><label>URL</label><input id="lm-url" placeholder="https://..."></div>
+    <div class="modal-field"><label>제목 (선택)</label><input id="lm-title" placeholder=""></div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeLinkModal()">취소</button>
+      <button class="btn-solid" onclick="confirmLink()">추가</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── SECTION MODAL ── -->
+<div class="modal-backdrop" id="section-modal-bg">
+  <div class="modal">
+    <h3>섹션 추가</h3>
+    <div class="modal-field"><label>섹션 이름</label><input id="sm-label" placeholder="예: 부품 레퍼런스"></div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeSectionModal()">취소</button>
+      <button class="btn-solid" onclick="confirmSection()">추가</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── MINIMAP ── -->
+<div id="minimap"><canvas id="mm-canvas"></canvas></div>
+
+<!-- ── STATUS BAR ── -->
+<div id="status-bar">
+  <div class="status-dot" id="status-dot"></div>
+  <span id="status-text">로컬 모드</span>
+  <span id="node-count">0 cards</span>
+</div>
+
+<!-- ── HINTS ── -->
+<div id="hint">
+  <kbd>N</kbd> 새 노트 &nbsp;|&nbsp; <kbd>Space</kbd>+드래그 패닝 &nbsp;|&nbsp; <kbd>Del</kbd> 삭제 &nbsp;|&nbsp; 이미지 드롭 가능
+</div>
+
+<!-- ── TOAST ── -->
+<div id="toast"></div>
+
+<script>
+// ══════════════════════════════════════════════
+//  CONFIG
+// ══════════════════════════════════════════════
+const STORAGE_KEY = 'canvasnote_v1';
+const NOTE_COLORS = [
+  '#ffffff','#fef9c3','#dcfce7','#dbeafe','#fce7f3',
+  '#f3e8ff','#ffedd5','#e0f2fe','#f0fdf4','#fef2f2'
+];
+const COLOR_NAMES = {
+  '#ffffff':'기본','#fef9c3':'노랑','#dcfce7':'초록','#dbeafe':'파랑','#fce7f3':'핑크',
+  '#f3e8ff':'보라','#ffedd5':'주황','#e0f2fe':'하늘','#f0fdf4':'민트','#fef2f2':'레드'
+};
+const DOT_COLORS = [
+  '#94a3b8','#f59e0b','#22c55e','#3b82f6','#ec4899',
+  '#a855f7','#f97316','#06b6d4','#10b981','#ef4444'
+];
+
+// ══════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════
+let nodes = [];
+let nextId = 1;
+let cam = { x: 0, y: 0, scale: 1 };
+let drag = null, resize = null, isPanning = false;
+let panStart = {};
+let selectedId = null;
+let ctxNodeId = null;
+let spaceDown = false;
+let noteModalMode = 'add';
+let editNodeId = null;
+let selectedColor = '#ffffff';
+let myUser = { id: uid4(), name: randomName(), color: DOT_COLORS[Math.floor(Math.random()*DOT_COLORS.length)] };
+
+const $canvas = document.getElementById('canvas');
+const $wrap = document.getElementById('canvas-wrap');
+
+// ══════════════════════════════════════════════
+//  UTILS
+// ══════════════════════════════════════════════
+function uid4() { return Math.random().toString(36).slice(2,10); }
+function randomName() {
+  const adj = ['Swift','Calm','Bold','Neat','Pure','Warm','Keen'];
+  const noun = ['Fox','Owl','Bear','Deer','Wolf','Lynx','Hawk'];
+  return adj[Math.floor(Math.random()*adj.length)] + noun[Math.floor(Math.random()*noun.length)];
+}
+function escH(s) {
+  return String(s||'')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function today() {
+  return new Date().toLocaleDateString('ko-KR',{month:'2-digit',day:'2-digit'}).replace('. ','.');
+}
+function showToast(msg, dur=2000) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove('show'), dur);
+}
+
+// ══════════════════════════════════════════════
+//  PERSIST
+// ══════════════════════════════════════════════
+function save() {
+  const data = nodes.map(n=>({
+    id:n.id, type:n.type, x:n.x, y:n.y, w:n.w, h:n.h,
+    title:n.title, body:n.body, tag:n.tag, color:n.color,
+    url:n.url, imgSrc:n.imgSrc, fontSize:n.fontSize||13
+  }));
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({nodes:data,nextId,cam})); } catch(e){}
+  updateStatus();
+}
+
+function load() {
+  try {
+    // Check URL hash for shared data
+    if (location.hash.length > 2) {
+      try {
+        const decoded = JSON.parse(atob(location.hash.slice(1)));
+        if (decoded.nodes) {
+          nodes = decoded.nodes; nextId = decoded.nextId||1;
+          cam = decoded.cam||cam;
+          nodes.forEach(n=>renderNode(n));
+          applyTransform();
+          showToast('공유된 캔버스를 불러왔습니다 ✓');
+          updateStatus(); updateMinimap();
+          return;
+        }
+      } catch(e){}
+    }
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) { loadSamples(); return; }
+    const d = JSON.parse(raw);
+    nextId = d.nextId||1; cam = d.cam||cam;
+    (d.nodes||[]).forEach(n=>{ nodes.push(n); renderNode(n); });
+  } catch(e) { loadSamples(); }
+  applyTransform(); updateStatus(); updateMinimap();
+}
+
+function loadSamples() {
+  const s = [
+    { type:'section', x:40, y:50, w:860, h:340, label:'부품 & 소재 아카이브' },
+    { type:'note', x:60, y:100, title:'A6061-T6 알루미늄', body:'인장강도 310 MPa\n항복강도 276 MPa\n비중 2.70 g/cm³\n→ CNC 가공·압출·판재 범용', tag:'소재', color:'#dbeafe', fontSize:13 },
+    { type:'note', x:320, y:100, title:'M3 나사 (SUS304)', body:'접시머리 Countersunk\n토크 0.8–1.0 N·m\n구매: 미스미 FA-C3S10C', tag:'부품', color:'#dcfce7', fontSize:13 },
+    { type:'note', x:580, y:100, title:'아노다이징 공정', body:'Type II 황산 아노다이징\nType III 하드코팅\n6061 합금 적합, 착색 가능', tag:'가공', color:'#fce7f3', fontSize:13 },
+    { type:'note', x:60, y:310, title:'인더스트리얼 팔레트', body:'Base #2C2C2A\nSurface #888780\nAccent #EF9F27', tag:'디자인', color:'#fef9c3', fontSize:13 },
+  ];
+  s.forEach(o=>addNode(o));
+}
+
+// ══════════════════════════════════════════════
+//  CAMERA
+// ══════════════════════════════════════════════
+function applyTransform() {
+  $canvas.style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.scale})`;
+  document.getElementById('zoom-label').textContent = Math.round(cam.scale*100)+'%';
+  updateMinimap();
+}
+function zoomAt(mx, my, factor) {
+  const ns = Math.max(0.15, Math.min(4, cam.scale*factor));
+  cam.x = mx - (mx-cam.x)*(ns/cam.scale);
+  cam.y = my - (my-cam.y)*(ns/cam.scale);
+  cam.scale = ns; applyTransform();
+}
+function zoomIn() { const r=$wrap.getBoundingClientRect(); zoomAt(r.width/2,r.height/2,1.2); }
+function zoomOut() { const r=$wrap.getBoundingClientRect(); zoomAt(r.width/2,r.height/2,1/1.2); }
+function fitView() {
+  if (!nodes.length) return;
+  const xs=nodes.map(n=>n.x), ys=nodes.map(n=>n.y);
+  const xs2=nodes.map(n=>n.x+(n.w||240)), ys2=nodes.map(n=>n.y+(n.h||120));
+  const minX=Math.min(...xs)-40, minY=Math.min(...ys)-60;
+  const maxX=Math.max(...xs2)+40, maxY=Math.max(...ys2)+40;
+  const ww=$wrap.offsetWidth, wh=$wrap.offsetHeight;
+  const s = Math.min(ww/(maxX-minX), wh/(maxY-minY), 1.5)*0.9;
+  cam.scale=s; cam.x=-minX*s+(ww-( maxX-minX)*s)/2;
+  cam.y=-minY*s+(wh-(maxY-minY)*s)/2;
+  applyTransform();
+}
+
+// ══════════════════════════════════════════════
+//  NODES
+// ══════════════════════════════════════════════
+function addNode(opts) {
+  const cx = $wrap.offsetWidth/2/cam.scale - cam.x/cam.scale;
+  const cy = $wrap.offsetHeight/2/cam.scale - cam.y/cam.scale;
+  const n = {
+    id: opts.id||nextId++,
+    type: opts.type||'note',
+    x: opts.x!=null ? opts.x : cx-120,
+    y: opts.y!=null ? opts.y : cy-70,
+    w: opts.w||240, h: opts.h||null,
+    title: opts.title||'', body: opts.body||'',
+    tag: opts.tag||'', color: opts.color||'#ffffff',
+    url: opts.url||'', imgSrc: opts.imgSrc||'',
+    fontSize: opts.fontSize||13,
+    label: opts.label||''
+  };
+  if (!opts.id) nextId = Math.max(nextId, n.id+1);
+  nodes.push(n); renderNode(n); save(); updateStatus();
+  return n;
+}
+
+function renderNode(n) {
+  const old = document.getElementById('node-'+n.id);
+  if (old) old.remove();
+
+  const el = document.createElement('div');
+  el.id = 'node-'+n.id;
+  el.className = 'node node-'+n.type;
+  el.style.left = n.x+'px'; el.style.top = n.y+'px';
+  if (n.w) el.style.width = n.w+'px';
+  if (n.h) el.style.height = n.h+'px';
+
+  if (n.type === 'note') {
+    el.style.background = n.color||'#fff';
+    el.innerHTML = `
+      <button class="node-del" onclick="deleteNode(${n.id})">
+        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="2" y1="2" x2="8" y2="8"/><line x1="8" y1="2" x2="2" y2="8"/></svg>
+      </button>
+      <div class="note-drag-handle" data-drag="${n.id}">
+        <div class="note-color-bar" style="background:${dotForColor(n.color)}"></div>
+        <input class="note-title" placeholder="제목..." value="${escH(n.title)}"
+          onchange="updateField(${n.id},'title',this.value)">
+        ${n.tag ? `<span style="font-size:10px;background:rgba(0,0,0,0.06);padding:2px 6px;border-radius:4px;color:var(--text-secondary);white-space:nowrap">${escH(n.tag)}</span>` : ''}
+      </div>
+      <div class="note-body">
+        <textarea class="note-text" placeholder="내용..."
+          style="font-size:${n.fontSize||13}px"
+          onchange="updateField(${n.id},'body',this.value)">${escH(n.body)}</textarea>
+      </div>
+      <div class="note-footer">
+        <input class="note-tag-input" placeholder="#태그" value="${escH(n.tag)}"
+          onchange="updateField(${n.id},'tag',this.value)">
+        <div class="font-size-ctrl">
+          <button class="fs-btn" onclick="changeFontSize(${n.id},-1)" title="글자 작게">A−</button>
+          <button class="fs-btn" onclick="changeFontSize(${n.id},1)" title="글자 크게">A+</button>
+        </div>
+      </div>
+      <div class="resize-handle" data-resize="${n.id}">
+        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="10" x2="10" y2="3"/><line x1="6" y1="10" x2="10" y2="6"/></svg>
+      </div>`;
+  } else if (n.type === 'image') {
+    el.innerHTML = `
+      <button class="node-del" onclick="deleteNode(${n.id})">
+        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="2" y1="2" x2="8" y2="8"/><line x1="8" y1="2" x2="2" y2="8"/></svg>
+      </button>
+      <div class="image-drag-handle" data-drag="${n.id}">이미지</div>
+      <img src="${n.imgSrc}" data-drag="${n.id}" draggable="false" alt="">
+      <div class="image-caption">
+        <input placeholder="캡션..." value="${escH(n.title)}" onchange="updateField(${n.id},'title',this.value)">
+      </div>
+      <div class="resize-handle" data-resize="${n.id}">
+        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="10" x2="10" y2="3"/><line x1="6" y1="10" x2="10" y2="6"/></svg>
+      </div>`;
+  } else if (n.type === 'link') {
+    const domain = (() => { try { return new URL(n.url).hostname; } catch(e) { return n.url; } })();
+    el.innerHTML = `
+      <button class="node-del" onclick="deleteNode(${n.id})">
+        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="2" y1="2" x2="8" y2="8"/><line x1="8" y1="2" x2="2" y2="8"/></svg>
+      </button>
+      <div class="link-header" data-drag="${n.id}">
+        <img class="link-favicon" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32" onerror="this.style.display='none'">
+        ${escH(domain)}
+      </div>
+      <div class="link-body">
+        <div class="link-title">${escH(n.title||domain)}</div>
+        <a class="link-url" href="${escH(n.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${escH(n.url)}</a>
+      </div>
+      <div class="resize-handle" data-resize="${n.id}">
+        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="10" x2="10" y2="3"/><line x1="6" y1="10" x2="10" y2="6"/></svg>
+      </div>`;
+  } else if (n.type === 'section') {
+    el.innerHTML = `
+      <div class="section-label-wrap" data-drag="${n.id}">
+        <input class="section-label" placeholder="섹션 이름..." value="${escH(n.label||n.title)}"
+          onchange="updateField(${n.id},'label',this.value);updateField(${n.id},'title',this.value)">
+      </div>
+      <div class="resize-handle" data-resize="${n.id}">
+        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="10" x2="10" y2="3"/><line x1="6" y1="10" x2="10" y2="6"/></svg>
+      </div>`;
+  }
+
+  el.addEventListener('mousedown', onNodeDown);
+  el.addEventListener('contextmenu', onNodeCtx);
+  el.addEventListener('click', e => { e.stopPropagation(); selectNode(n.id); });
+  $canvas.appendChild(el);
+}
+
+function dotForColor(c) {
+  const map = {
+    '#ffffff':'#94a3b8','#fef9c3':'#ca8a04','#dcfce7':'#16a34a',
+    '#dbeafe':'#2563eb','#fce7f3':'#db2777','#f3e8ff':'#9333ea',
+    '#ffedd5':'#ea580c','#e0f2fe':'#0284c7','#f0fdf4':'#15803d','#fef2f2':'#dc2626'
+  };
+  return map[c]||'#94a3b8';
+}
+
+function updateField(id, field, val) {
+  const n = nodes.find(x=>x.id===id);
+  if (n) { n[field]=val; save(); }
+}
+
+function changeFontSize(id, delta) {
+  const n = nodes.find(x=>x.id===id); if (!n) return;
+  n.fontSize = Math.max(9, Math.min(24, (n.fontSize||13)+delta));
+  const el = document.getElementById('node-'+id);
+  if (el) { const ta = el.querySelector('.note-text'); if(ta) ta.style.fontSize = n.fontSize+'px'; }
+  save();
+}
+
+function deleteNode(id) {
+  nodes = nodes.filter(n=>n.id!==id);
+  const el = document.getElementById('node-'+id);
+  if (el) el.remove();
+  if (selectedId===id) selectedId=null;
+  save(); updateStatus(); updateMinimap();
+}
+
+function selectNode(id) {
+  document.querySelectorAll('.node.selected').forEach(e=>e.classList.remove('selected'));
+  selectedId = id;
+  if (id) document.getElementById('node-'+id)?.classList.add('selected');
+}
+
+// ══════════════════════════════════════════════
+//  DRAG / RESIZE / PAN
+// ══════════════════════════════════════════════
+function onNodeDown(e) {
+  const dr = e.target.closest('[data-drag]');
+  const rs = e.target.closest('[data-resize]');
+  if (!dr && !rs) return;
+  e.stopPropagation();
+
+  const id = parseInt(dr?.dataset.drag || rs?.dataset.resize);
+  const n = nodes.find(x=>x.id===id); if (!n) return;
+  const el = document.getElementById('node-'+id);
+  selectNode(id);
+
+  if (rs) {
+    resize = { id, sx: e.clientX, sy: e.clientY, sw: el.offsetWidth, sh: el.offsetHeight };
+  } else {
+    drag = { id, sx: e.clientX, sy: e.clientY, nx: n.x, ny: n.y };
+    el.classList.add('dragging');
+  }
+}
+
+$wrap.addEventListener('mousedown', e => {
+  if (e.target===e.currentTarget || e.target.id==='canvas') {
+    selectNode(null); closeCtxMenu();
+  }
+  if (spaceDown || e.button===1 || (e.button===0 && e.altKey)) {
+    e.preventDefault(); isPanning=true;
+    panStart = { mx:e.clientX, my:e.clientY, cx:cam.x, cy:cam.y };
+    $wrap.classList.add('pan-mode');
+  }
+});
+
+document.addEventListener('mousemove', e => {
+  if (drag) {
+    const n=nodes.find(x=>x.id===drag.id); if(!n) return;
+    n.x = drag.nx + (e.clientX-drag.sx)/cam.scale;
+    n.y = drag.ny + (e.clientY-drag.sy)/cam.scale;
+    const el=document.getElementById('node-'+n.id);
+    if(el) { el.style.left=n.x+'px'; el.style.top=n.y+'px'; }
+    updateMinimap();
+  }
+  if (resize) {
+    const n=nodes.find(x=>x.id===resize.id); if(!n) return;
+    const el=document.getElementById('node-'+n.id);
+    n.w = Math.max(160, resize.sw+(e.clientX-resize.sx)/cam.scale);
+    n.h = Math.max(60,  resize.sh+(e.clientY-resize.sy)/cam.scale);
+    if(el) { el.style.width=n.w+'px'; el.style.height=n.h+'px'; }
+  }
+  if (isPanning) {
+    cam.x = panStart.cx+(e.clientX-panStart.mx);
+    cam.y = panStart.cy+(e.clientY-panStart.my);
+    applyTransform();
+  }
+});
+
+document.addEventListener('mouseup', () => {
+  if (drag) {
+    document.getElementById('node-'+drag.id)?.classList.remove('dragging');
+    save();
+  }
+  if (resize) save();
+  drag=null; resize=null; isPanning=false;
+  if (!spaceDown) $wrap.classList.remove('pan-mode');
+});
+
+// Wheel zoom
+$wrap.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = $wrap.getBoundingClientRect();
+  zoomAt(e.clientX-r.left, e.clientY-r.top, e.deltaY<0?1.08:0.92);
+}, {passive:false});
+
+// Keyboard
+document.addEventListener('keydown', e => {
+  const tag = e.target.tagName;
+  if (tag==='INPUT'||tag==='TEXTAREA') return;
+  if (e.code==='Space') { spaceDown=true; $wrap.classList.add('pan-mode'); e.preventDefault(); }
+  if (e.key==='Delete'||e.key==='Backspace') { if(selectedId) deleteNode(selectedId); }
+  if (e.key==='n'||e.key==='N') openNoteModal();
+  if (e.key==='Escape') { closeNoteModal(); closeLinkModal(); closeSectionModal(); closeCtxMenu(); selectNode(null); }
+  if ((e.metaKey||e.ctrlKey)&&e.key==='z') { /* undo placeholder */ }
+});
+document.addEventListener('keyup', e => {
+  if (e.code==='Space') { spaceDown=false; $wrap.classList.remove('pan-mode'); }
+});
+
+// Dblclick to add note
+$wrap.addEventListener('dblclick', e => {
+  if (e.target.closest('.node')) return;
+  const r=$wrap.getBoundingClientRect();
+  const x=(e.clientX-r.left-cam.x)/cam.scale;
+  const y=(e.clientY-r.top-cam.y)/cam.scale;
+  addNode({ type:'note', x:x-120, y:y-60 });
+});
+
+// ══════════════════════════════════════════════
+//  IMAGE DROP
+// ══════════════════════════════════════════════
+$wrap.addEventListener('dragover', e => { e.preventDefault(); $wrap.classList.add('drag-over'); });
+$wrap.addEventListener('dragleave', e => { if(!$wrap.contains(e.relatedTarget)) $wrap.classList.remove('drag-over'); });
+$wrap.addEventListener('drop', e => {
+  e.preventDefault(); $wrap.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (!file||!file.type.startsWith('image/')) return;
+  const r=$wrap.getBoundingClientRect();
+  const x=(e.clientX-r.left-cam.x)/cam.scale;
+  const y=(e.clientY-r.top-cam.y)/cam.scale;
+  const reader=new FileReader();
+  reader.onload=ev=>addNode({type:'image',imgSrc:ev.target.result,x:x-120,y:y-60});
+  reader.readAsDataURL(file);
+});
+
+function addImageFromFile(e) {
+  const file=e.target.files[0]; if(!file) return;
+  const reader=new FileReader();
+  reader.onload=ev=>addNode({type:'image',imgSrc:ev.target.result});
+  reader.readAsDataURL(file);
+  e.target.value='';
+}
+
+// ══════════════════════════════════════════════
+//  CONTEXT MENU
+// ══════════════════════════════════════════════
+function onNodeCtx(e) {
+  e.preventDefault(); e.stopPropagation();
+  ctxNodeId = parseInt(e.currentTarget.id.replace('node-',''));
+  selectNode(ctxNodeId);
+  showCtxMenu(e.clientX, e.clientY);
+}
+
+function showCtxMenu(x, y) {
+  const menu=document.getElementById('ctx-menu');
+  menu.innerHTML = `
+    <div class="ctx-label">카드</div>
+    <div class="ctx-item" onclick="ctxDuplicate()">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M2 10V2h8" stroke-width="1.4"/></svg>복제
+    </div>
+    <div class="ctx-item" onclick="ctxCycleColor()">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="5"/></svg>색상 바꾸기
+    </div>
+    <div class="ctx-sep"></div>
+    <div class="ctx-item danger" onclick="ctxDelete()">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6"><polyline points="2.5,3.5 11.5,3.5"/><path d="M4 3.5V2.5h6v1"/><path d="M3.5 3.5l.8 8h6l.8-8"/></svg>삭제
+    </div>`;
+  menu.style.display='block'; menu.style.left=x+'px'; menu.style.top=y+'px';
+  // Clamp to viewport
+  requestAnimationFrame(()=>{
+    const mw=menu.offsetWidth, mh=menu.offsetHeight;
+    if(x+mw>window.innerWidth) menu.style.left=(x-mw)+'px';
+    if(y+mh>window.innerHeight) menu.style.top=(y-mh)+'px';
+  });
+}
+
+function closeCtxMenu() { document.getElementById('ctx-menu').style.display='none'; }
+document.addEventListener('click', closeCtxMenu);
+document.addEventListener('contextmenu', e=>{ if(!e.target.closest('.node')) closeCtxMenu(); });
+
+function ctxDelete() { if(ctxNodeId) deleteNode(ctxNodeId); closeCtxMenu(); }
+function ctxDuplicate() {
+  const n=nodes.find(x=>x.id===ctxNodeId); if(!n) return;
+  addNode({...n, id:undefined, x:n.x+24, y:n.y+24});
+  closeCtxMenu();
+}
+function ctxCycleColor() {
+  const n=nodes.find(x=>x.id===ctxNodeId); if(!n||n.type!=='note') return;
+  const i=NOTE_COLORS.indexOf(n.color);
+  n.color = NOTE_COLORS[(i+1)%NOTE_COLORS.length];
+  renderNode(n); save(); closeCtxMenu();
+}
+
+// ══════════════════════════════════════════════
+//  MODALS
+// ══════════════════════════════════════════════
+function buildColorPalette() {
+  const el=document.getElementById('note-color-palette');
+  el.innerHTML=NOTE_COLORS.map(c=>
+    `<div class="cp-dot${c===selectedColor?' sel':''}" style="background:${c};border-color:${c==='#ffffff'?'var(--border)':'transparent'}"
+      onclick="pickColor('${c}')" title="${COLOR_NAMES[c]||c}"></div>`
+  ).join('');
+}
+function pickColor(c) {
+  selectedColor=c;
+  document.querySelectorAll('.cp-dot').forEach(el=>{
+    const bg=el.style.background;
+    el.classList.toggle('sel', bg===c || el.style.backgroundColor===c);
+  });
+}
+
+function openNoteModal() {
+  noteModalMode='add'; editNodeId=null; selectedColor='#ffffff';
+  document.getElementById('note-modal-title').textContent='새 노트';
+  document.getElementById('nm-title').value='';
+  document.getElementById('nm-body').value='';
+  document.getElementById('nm-tag').value='';
+  buildColorPalette();
+  document.getElementById('note-modal-bg').classList.add('open');
+  setTimeout(()=>document.getElementById('nm-title').focus(),50);
+}
+function closeNoteModal() { document.getElementById('note-modal-bg').classList.remove('open'); }
+function confirmNote() {
+  const title=document.getElementById('nm-title').value.trim();
+  addNode({ type:'note', title, body:document.getElementById('nm-body').value, tag:document.getElementById('nm-tag').value, color:selectedColor });
+  closeNoteModal();
+}
+
+function openLinkModal() {
+  document.getElementById('lm-url').value='';
+  document.getElementById('lm-title').value='';
+  document.getElementById('link-modal-bg').classList.add('open');
+  setTimeout(()=>document.getElementById('lm-url').focus(),50);
+}
+function closeLinkModal() { document.getElementById('link-modal-bg').classList.remove('open'); }
+function confirmLink() {
+  let url=document.getElementById('lm-url').value.trim(); if(!url) return;
+  if(!/^https?:\/\//.test(url)) url='https://'+url;
+  addNode({ type:'link', url, title:document.getElementById('lm-title').value.trim()||url });
+  closeLinkModal();
+}
+
+function openSectionModal() {
+  document.getElementById('sm-label').value='';
+  document.getElementById('section-modal-bg').classList.add('open');
+  setTimeout(()=>document.getElementById('sm-label').focus(),50);
+}
+function closeSectionModal() { document.getElementById('section-modal-bg').classList.remove('open'); }
+function confirmSection() {
+  const label=document.getElementById('sm-label').value.trim();
+  addNode({ type:'section', label, title:label, w:400, h:260 });
+  closeSectionModal();
+}
+
+// Close on backdrop click
+['note-modal-bg','link-modal-bg','section-modal-bg'].forEach(id=>{
+  document.getElementById(id).addEventListener('click', function(e){
+    if(e.target===this) this.classList.remove('open');
+  });
+});
+
+// ══════════════════════════════════════════════
+//  SEARCH
+// ══════════════════════════════════════════════
+function searchNodes(q) {
+  document.querySelectorAll('.node').forEach(el=>el.classList.remove('search-hit'));
+  if (!q.trim()) return;
+  const lq=q.toLowerCase();
+  nodes.forEach(n=>{
+    if([n.title,n.body,n.tag,n.url,n.label].some(s=>(s||'').toLowerCase().includes(lq)))
+      document.getElementById('node-'+n.id)?.classList.add('search-hit');
+  });
+}
+
+// ══════════════════════════════════════════════
+//  SHARE
+// ══════════════════════════════════════════════
+function toggleShare() {
+  const banner=document.getElementById('share-banner');
+  const open = !banner.classList.contains('open');
+  if (open) {
+    const data = {nodes, nextId, cam};
+    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(data))));
+    const url = location.origin+location.pathname+'#'+encoded;
+    document.getElementById('share-url').value=url;
+  }
+  banner.classList.toggle('open', open);
+}
+function copyShareUrl() {
+  const inp=document.getElementById('share-url');
+  inp.select(); document.execCommand('copy');
+  showToast('링크가 복사되었습니다 ✓');
+}
+
+// ══════════════════════════════════════════════
+//  EXPORT / IMPORT
+// ══════════════════════════════════════════════
+function exportJSON() {
+  const blob=new Blob([JSON.stringify({nodes,nextId},null,2)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='canvasnote-'+new Date().toISOString().slice(0,10)+'.json';
+  a.click(); showToast('내보내기 완료');
+}
+function importJSON(e) {
+  const file=e.target.files[0]; if(!file) return;
+  const r=new FileReader();
+  r.onload=ev=>{
+    try {
+      const d=JSON.parse(ev.target.result);
+      $canvas.innerHTML=''; nodes=[]; nextId=d.nextId||1;
+      (d.nodes||[]).forEach(n=>{ nodes.push(n); renderNode(n); });
+      save(); fitView(); showToast('불러오기 완료');
+    } catch(err){ showToast('파일 형식 오류'); }
+  };
+  r.readAsText(file); e.target.value='';
+}
+
+// ══════════════════════════════════════════════
+//  MINIMAP
+// ══════════════════════════════════════════════
+function updateMinimap() {
+  const mc=document.getElementById('mm-canvas');
+  const mw=140, mh=88;
+  mc.width=mw; mc.height=mh;
+  const ctx=mc.getContext('2d');
+  ctx.clearRect(0,0,mw,mh);
+  if (!nodes.length) return;
+
+  const xs=nodes.map(n=>n.x), ys=nodes.map(n=>n.y);
+  const minX=Math.min(...xs)-20, minY=Math.min(...ys)-20;
+  const maxX=Math.max(...xs.map((x,i)=>x+(nodes[i].w||240)))+20;
+  const maxY=Math.max(...ys.map((y,i)=>y+(nodes[i].h||120)))+20;
+  const s=Math.min(mw/(maxX-minX), mh/(maxY-minY))*0.9;
+
+  nodes.forEach(n=>{
+    const x=(n.x-minX)*s+4, y=(n.y-minY)*s+4;
+    const w=Math.max(4,(n.w||240)*s), h=Math.max(3,(n.h||80)*s);
+    ctx.fillStyle = n.type==='section'? 'rgba(0,0,0,0.04)' : (n.color||'#fff');
+    ctx.strokeStyle = n.type==='section'? '#d1d1d6' : 'rgba(0,0,0,0.1)';
+    ctx.lineWidth=1;
+    ctx.beginPath();
+    ctx.roundRect(x,y,w,h,2);
+    ctx.fill(); ctx.stroke();
+  });
+
+  // Viewport rect
+  const vx=(-cam.x/cam.scale-minX)*s+4;
+  const vy=(-cam.y/cam.scale-minY)*s+4;
+  const vw=$wrap.offsetWidth/cam.scale*s;
+  const vh=$wrap.offsetHeight/cam.scale*s;
+  ctx.strokeStyle='rgba(59,130,246,0.6)'; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.roundRect(vx,vy,vw,vh,2); ctx.stroke();
+}
+
+// ══════════════════════════════════════════════
+//  STATUS
+// ══════════════════════════════════════════════
+function updateStatus() {
+  document.getElementById('node-count').textContent = nodes.length+' cards';
+}
+
+// ══════════════════════════════════════════════
+//  MULTI-USER SIMULATION (local)
+// ══════════════════════════════════════════════
+// In a real deployment, replace with WebSocket/Firebase
+function initUsers() {
+  const bar=document.getElementById('users-bar');
+  bar.innerHTML=`
+    <div class="user-avatar" style="background:${myUser.color}" title="${myUser.name} (나)">
+      ${myUser.name.slice(0,2)}
+    </div>`;
+}
+
+// ══════════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════════
+load();
+applyTransform();
+initUsers();
+updateMinimap();
+</script>
+</body>
+</html>
